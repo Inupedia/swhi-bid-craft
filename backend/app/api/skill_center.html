@@ -1,0 +1,186 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>技能中心 · 四川水发</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#f3f6fb;color:#192939;font:14px/1.6 "Microsoft Yahei",system-ui}
+header{background:#10243d;color:white;padding:15px max(4%,20px)}a{color:#215ac9;text-decoration:none}header a{color:#cfe2ff}
+main{max-width:1450px;margin:auto;padding:24px 4%}h1,h2,p{margin:0}h1{font-size:24px}h2{font-size:16px}
+.row,header{display:flex;align-items:center;gap:10px;flex-wrap:wrap}.between,header{justify-content:space-between}
+.grid{display:grid;grid-template-columns:270px minmax(0,1fr);gap:18px;margin-top:14px}aside,article,section{background:white;border:1px solid #dbe4ef;border-radius:12px;padding:18px;align-self:start}
+button,input,textarea,select{font:inherit;border:1px solid #ccd8e7;border-radius:6px;background:white;color:inherit;padding:7px 10px;max-width:100%}
+button,summary{cursor:pointer}button:hover,.active{background:#ebf3ff;color:#144fbb}button:disabled{opacity:.45;cursor:default}
+.primary{background:#275cca;color:white}.primary:hover{background:#123e9a;color:white}
+label{display:block}input[type=checkbox]{accent-color:#2459bb;vertical-align:middle}
+.grow{flex:1}textarea{resize:vertical;width:100%;font:14px/1.65 Consolas,monospace;padding:13px;margin:8px 0}
+.muted,p,small{color:#58708a;font-size:13px}#list button{width:100%;text-align:left;overflow-wrap:anywhere;margin-top:10px}
+#list small{display:block}#list{max-height:68vh;overflow:auto}section{margin-top:16px}
+.line{border-top:1px solid #e6edf7;padding-top:14px;margin-top:14px}.tip{color:#165da4;min-height:24px}
+#msg{position:sticky;top:0;z-index:2;background:#f3f6fb;padding:5px 0}#msg.err{color:#ae3d14}
+pre{white-space:pre-wrap;overflow-wrap:anywhere;max-height:320px;overflow:auto;font:inherit}
+fieldset{border:0;padding:0;margin:12px 0}legend{font-weight:600;margin-bottom:5px}
+@media(max-width:850px){.grid{grid-template-columns:1fr}#list{max-height:200px}}
+</style>
+<header><b>四川水发　/　后台管理　/　技能中心</b><a href="/home2">返回首页2 →</a></header>
+<main>
+<div class="row between"><h1>技能中心</h1><button id="create" class="primary">＋ 新建技能</button></div>
+<p>仅应用于首页2。草稿不会生效，发布后对各账号的后续匹配请求生效。仅导入可在组织内共享的资料。</p>
+<div role="status" id="msg" class="tip"></div>
+<div class="grid">
+<aside><h2>技能列表</h2><div id="list"></div></aside>
+<article>
+<div class="row between"><h2 id="title">新建技能</h2><div class="row"><select id="versions" aria-label="版本"></select><a id="download" download>下载 ZIP</a></div></div>
+<div class="line">
+<div class="row"><button id="pick">导入 SKILL.md 或 ZIP</button><input type="file" accept=".md,.zip" hidden id="file">
+<span class="muted">兼容女娲生成的技能包，最大 5 MB</span></div>
+<fieldset><legend>适用阶段</legend><div id="stages" class="row"></div></fieldset>
+<fieldset id="writing"><legend>S4 动作 <small>不选时适用全部动作</small></legend><div id="actions" class="row"></div></fieldset>
+<div class="row">
+<label class="grow">工程类别<br><input id="projects" style="width:100%" placeholder="全部，例如水库工程、灌区工程"></label>
+<label class="grow">匹配关键词<br><input id="keywords" style="width:100%" placeholder="不限，例如度汛、导流"></label>
+<label>优先级<br><input id="priority" type="number" min="0" max="100" value="50" style="width:84px"></label></div>
+<p>多个值用顿号或逗号分隔。工程类别精确匹配，关键词命中任一即可。优先级越大越先加载。</p>
+</div>
+<div class="line"><b>SKILL.md</b> <small>只读取 Markdown，不执行包内脚本或访问外部链接。</small>
+<textarea id="markdown" rows="13" spellcheck="false" aria-label="SKILL.md"></textarea>
+<details><summary id="refs">参考资料</summary>
+<label>references/casebook.md<textarea id="casebook" rows="5"></textarea></label>
+<label>references/voice.md<textarea id="voice" rows="5"></textarea></label>
+</details></div>
+<div class="row between line"><button id="save" class="primary">保存为新版本</button><div class="row">
+<button id="disable">停用</button><button id="publish">发布所选版本</button></div></div>
+</article>
+</div>
+<section><h2>匹配预览</h2><p>使用当前已发布版本，不调用模型。模拟输入请包含项目、标段和章节等匹配文本。</p>
+<div class="row"><select id="step"></select><select id="action"></select><input id="kind" placeholder="工程类别"><input id="topic" class="grow" placeholder="例如青溪水库 施工一标段 施工导流方案"><button id="preview">查看命中</button></div>
+<pre id="result"></pre></section>
+<section><div class="row between"><h2>最近调用</h2><button id="logs">刷新记录</button></div><pre id="history">仅记录命中技能的调用及其版本，不包含项目正文。</pre></section>
+</main>
+<script>
+const $=id=>document.getElementById(id),root='/api/v2/skill-center'
+const steps=['智能读标','编制策划','资料核验','分章编写','响应审查','初稿导出']
+const acts={outline:'编写思路',write:'正文',revise:'改稿',lesson:'提炼经验'}
+let list=[],record=null,dirty=false,loading=false
+function message(text,error=false){$('msg').textContent=text;$('msg').classList.toggle('err',error)}
+async function request(url,method='GET',body){
+ const config={method}
+ if(body instanceof FormData)config.body=body
+ else if(body){config.body=JSON.stringify(body);config.headers={'Content-Type':'application/json'}}
+ const r=await fetch(root+url,config),data=await r.json()
+ if(!r.ok)throw Error(data.detail?.[0]?.msg||data.detail||'请求失败，请重新登录')
+ return data
+}
+async function run(f){
+ if(loading)return
+ loading=true;message('处理中…')
+ document.querySelector('main').inert=true
+ try{await f();if($('msg').textContent==='处理中…')message('')}
+ catch(e){message(e.message,true)}
+ finally{loading=false;document.querySelector('main').inert=false}
+}
+function checkbox(parent,value,label){
+ const l=document.createElement('label'),c=document.createElement('input')
+ c.type='checkbox';c.value=value;l.append(c,label);$(parent).append(l)
+}
+steps.forEach((s,i)=>{const id='S'+(i+1);checkbox('stages',id,id+' '+s);$('step').add(new Option(id+' '+s,id))})
+for(const [v,n] of Object.entries(acts)) {checkbox('actions',v,n);$('action').add(new Option(n,v))}
+const boxes=id=>Array.from($(id).querySelectorAll('input'))
+const values=id=>boxes(id).filter(c=>c.checked).map(c=>c.value)
+function refresh(){
+ $('writing').hidden=!values('stages').includes('S4')
+ $('action').hidden=$('step').value!=='S4'
+ $('refs').textContent='参考资料（案例 '+$('casebook').value.length+' 字，表达示例 '+$('voice').value.length+' 字）'
+ $('disable').disabled=!record?.published
+ $('publish').disabled=!record||dirty||record.published===Number($('versions').value)
+ $('download').hidden=$('versions').hidden=!record
+}
+function fill(spec){
+ for(const k of ['stages','actions'])for(const c of boxes(k))c.checked=spec[k]?.includes(c.value)||false
+ for(const id of ['keywords','projects'])$(id).value=(spec[id]||[]).join('、')
+ $('priority').value=spec.priority??50
+ $('markdown').value=spec.markdown
+ for(const k of ['voice','casebook'])$(k).value=spec.refs?.['references/'+k+'.md']||''
+ dirty=false;refresh()
+}
+function draw(){
+ $('list').replaceChildren()
+ if(!list.length)$('list').textContent='暂无技能，请新建或导入。'
+ for(const item of list){
+  const btn=document.createElement('button'),s=document.createElement('small')
+  btn.textContent=item.name
+  s.textContent=item.published?'已启用 V'+item.published+' · '+item.active_stages.join(' / '):'未启用'
+  if(item.latest!==item.published)s.textContent+='　最新 V'+item.latest
+  btn.append(s);btn.classList.toggle('active',record?.id===item.id)
+  btn.onclick=()=>leave()&&run(()=>openSkill(item))
+  $('list').append(btn)
+ }
+}
+function leave(){return !dirty||confirm('当前编辑尚未保存，确定放弃？')}
+function fresh(){
+ record=null;$('title').textContent='新建技能';$('versions').replaceChildren()
+ fill({markdown:'---\nname: 水利技术标核对\ndescription: 核查资料依据和工程参数\n---\n\n逐项核对适用标段、补遗及原文出处。缺少依据时明确列出待核验项，禁止套用历史项目数值。'})
+ draw()
+}
+async function openSkill(item,number=item.latest){
+ const base='/skills/'+item.id+'/versions'
+ const [versions,spec]=await Promise.all([request(base),request(base+'/'+number)])
+ record=item
+ $('versions').replaceChildren(...versions.map(v=>new Option('V'+v.number+(item.published===v.number?' 已发布':'')+' · '+new Date(v.created_at).toLocaleString(),v.number)))
+ $('versions').value=number
+ $('title').textContent=spec.name
+ $('download').href=root+base+'/'+number+'/package'
+ fill(spec);draw()
+}
+async function reload(id,n){
+ list=await request('/skills')
+ const item=list.find(v=>v.id===id)
+ if(item)await openSkill(item,n)
+ else fresh()
+}
+document.querySelector('article').oninput=e=>{if(e.target.id!=='versions'){dirty=true;refresh()}}
+window.onbeforeunload=e=>{if(dirty){e.preventDefault();e.returnValue=''}}
+$('create').onclick=()=>{if(leave()){fresh();message('')}}
+let prior
+$('versions').onfocus=()=>prior=$('versions').value
+$('versions').onchange=()=>{if(leave())run(()=>openSkill(record,Number($('versions').value)));else $('versions').value=prior}
+$('pick').onclick=()=>$('file').click()
+$('file').onchange=()=>run(async()=>{
+ const f=$('file').files[0];$('file').value=''
+ if(!f)return
+ if(record&&!confirm('导入将作为当前技能的新草稿。要创建独立技能，请先点击“新建技能”。继续吗？'))return
+ const fd=new FormData();fd.append('file',f)
+ const spec=await request('/import','POST',fd)
+ fill(spec);dirty=true;refresh();message('已读取 '+spec.name+'，请确认阶段和内容后保存。')
+})
+const terms=k=>$(k).value.split(/[,，、]/).map(v=>v.trim()).filter(Boolean)
+$('save').onclick=()=>run(async()=>{
+ const spec={markdown:$('markdown').value,stages:values('stages'),keywords:terms('keywords'),projects:terms('projects'),priority:Number($('priority').value),latest:record?.latest||0,refs:{}}
+ if(!spec.stages.length)throw Error('请至少选择一个阶段')
+ spec.actions=spec.stages.includes('S4')?values('actions'):[]
+ for(const k of ['voice','casebook'])if($(k).value)spec.refs['references/'+k+'.md']=$(k).value
+ const r=await request(record?'/skills/'+record.id:'/skills',record?'PUT':'POST',spec)
+ await reload(r.id,r.number);message('已保存 V'+r.number+'，发布后生效。')
+})
+function publish(number){
+ if(number!==null&&dirty)return
+ if(!confirm(number?'确认发布 V'+number+'？后续匹配的首页2任务会使用该版本。':'确认停用该技能？'))return
+ run(async()=>{
+  await request('/skills/'+record.id+'/publish','PUT',{number,published:record.published})
+  await reload(record.id,number||record.latest);message(number?'已发布 V'+number:'已停用')
+ })
+}
+$('publish').onclick=()=>publish(Number($('versions').value))
+$('disable').onclick=()=>leave()&&publish(null)
+$('step').onchange=refresh
+const summarize=matches=>matches.map(m=>m.name+' V'+m.version+(!m.applied?'（超出预算，未加载）':m.truncated?'（已截取）':'')).join('、')
+$('preview').onclick=()=>run(async()=>{
+ const qs=new URLSearchParams({stage:$('step').value,action:$('action').hidden?'':$('action').value,project:$('kind').value,topic:$('topic').value})
+ $('result').textContent=summarize(await request('/preview?'+qs))||'未命中已发布技能'
+})
+$('logs').onclick=()=>run(async()=>{
+ $('history').textContent=(await request('/runs')).map(r=>new Date(r.created_at).toLocaleString()+'　'+r.stage+' / '+r.action+'　'+r.status+'　'+summarize(r.matches)).join('\n')||'尚无技能调用'
+})
+run(()=>reload())
+</script>
+</html>
