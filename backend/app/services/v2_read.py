@@ -45,9 +45,9 @@ MAJOR_HEADING = re.compile(
     r"^(?:第[一二三四五六七八九十百零〇\d]+[章节篇]|[一二三四五六七八九十]+、|\d{1,2}\s+[\u4e00-\u9fff])"
 )
 BOILERPLATE_START = re.compile(
-    r"^第[一二三四五六七八九十百零〇\d]+[章篇]\s*(?:响应文件格式|投标文件格式|应答文件格式|政府采购合同|合同条款|合同附件|合同格式|合同草案|合同协议|附件)"
+    r"^第\s*[一二三四五六七八九十百零〇\d]+\s*[章篇]\s*(?:响应文件格式|投标文件格式|应答文件格式|政府采购合同|主要合同条款|合同条款|合同附件|合同格式|合同草案|合同协议|附件)"
 )
-CHAPTER_START = re.compile(r"^第[一二三四五六七八九十百零〇\d]+[章篇]\s*\S+")
+CHAPTER_START = re.compile(r"^第\s*[一二三四五六七八九十百零〇\d]+\s*[章篇]\s+\S+")
 CHUNK_SOFT_CHARS = 9000
 CHUNK_MAX_CHARS = 12000
 CHUNK_SOFT_LINES = 160
@@ -219,12 +219,21 @@ LOT = re.compile(r"(?:施工|监理|设计|勘察)?第?[一二三四五六七八
 FACT = re.compile(r"(采购项目名称|项目名称|工程名称|建设地点|工程地点|项目地点|工程所在地|服务地点|招标人|建设单位|项目法人|"
                   r"招标范围|建设内容|建设规模|工程规模|计划总工期|总工期|计划工期|服务期限|工期|计划开工日期|计划完工日期|"
                   r"投标截止时间|开标时间|质量标准|质量目标|最高投标限价|最高限价|采购预算|合同估算价|总库容|坝高|设计流量|装机容量|标段名称)"
-                  r"\s*(?:[：:|为是]\s*|[ \t]+)([^；;。\n|]+)")
+                  r"\s*([：:|为是]\s*|[ \t]+)([^；;。\n|]+)")
+TIME_EXPR = re.compile(r"\d{1,2}\s*[时点]\s*\d{1,2}\s*分|[0-2]?\d\s*[:：]\s*[0-5]\d\s*分")
 POINT = re.compile(r"(?<!时)(?<!点)(?<!:)(?<!：)(?<![\d.])(\d{1,3}(?:\.\d{1,2})?)\s*分(?!钟|别|析|配|项|期|部|包|段|类|布|级|解|离|散|支|割|辨|享|成|工)")
-CAP_POINT = re.compile(r"(?:本项最多|最多得|最高得|最高为|上限为|不超过)\s*(\d{1,3}(?:\.\d{1,2})?)\s*分")
+CAP_POINT = re.compile(r"(?:本项最多(?:得|加)?|最多得?|最高(?:得|为)?|上限为|不超过)\s*(\d{1,3}(?:\.\d{1,2})?)\s*分")
 DEDUCT_ONLY = re.compile(r"(?:扣|减)\s*\d{1,3}(?:\.\d{1,2})?\s*分")
-GAIN_POINT = re.compile(r"(?:得|赋|计|最高|最多|分值|权重)\s*\d{1,3}(?:\.\d{1,2})?\s*分|\d{1,3}(?:\.\d{1,2})?\s*%")
-SCORE_SUMMARY = re.compile(r"总分|合计|满分为?|得分合计|权重合计|^注\s*[：:]?\s*本项最多|^（?本项最多")
+GAIN_POINT = re.compile(r"(?:得|赋|计|最高|最多|分值|权重)\s*\d{1,3}(?:\.\d{1,2})?\s*分")
+SCORE_SUMMARY = re.compile(
+    r"总分|合计|满分为?|得分合计|权重合计"
+    r"|^注\s*[：:]?\s*本项最多|^[（(]?本项最多"
+    r"|^本项最高(?:得|加|为)?\s*\d"
+    r"|^[（(]?评审规则\s*[：:]"
+    r"|^报价得分最高为"
+)
+PAREN_HEADER_ONLY = re.compile(r"^[^：:。；;]{1,20}[（(]\s*\d{1,3}(?:\.\d{1,2})?\s*分\s*[）)]$")
+SCORE_OVERVIEW_START = re.compile(r"^(?:\d+(?:\.\d+)*\s*)?分值构成\b")
 MUST = re.compile(
     r"实质性要求|废标|按无效处理|响应无效|投标无效|否决|不接受|不允许|禁止参加|"
     r"资格条件|资格要求|特定资格|资质要求|须具备|必须具备|须提交|须提供|应提交|应提供|不得超过|最高限价|★|▲|※"
@@ -233,7 +242,11 @@ TOC = re.compile(r"(?:技术标|技术文件|施工组织设计|投标文件|编
 NAMES = {"工程名称":"项目名称", "采购项目名称":"项目名称", "工程地点":"建设地点", "项目地点":"建设地点",
          "工程所在地":"建设地点", "服务地点":"建设地点", "工期":"计划工期", "计划总工期":"计划工期",
          "总工期":"计划工期", "服务期限":"计划工期", "最高限价":"最高投标限价"}
-FAKE_FACT_VAL = re.compile(r"^(?:采购编号|项目编号|完成时间|合同金额|是否通过验收|备注|注\s*[：:]|详见|见|如|无|/|—|_+$|\s*年\s*月\s*日|[（(][^）)]{1,20}[）)]$)")
+FAKE_FACT_VAL = re.compile(
+    r"^(?:采购编号|项目编号|完成时间|合同金额|是否通过验收|备注|注\s*[：:]|详见|见第?|符合第|按第|如|无|/|—|_+$|\s*年\s*月\s*日|[（(][^）)]{1,24}[）)])"
+)
+FACT_VERB_NOISE = re.compile(r"^(?:不提供|不得|不能|不再|应当|可以|有权|负责|须|应|将|在|按|根据|对|向|若|如|自|由)")
+FACT_REL_TIME = re.compile(r"^\d+\s*(?:个?工作日|日历天|[天日月小时分钟])+\s*[前后内]")
 EMPTY_REQ_TAIL = re.compile(r"(?:[：:]\s*无\s*[；;。]?$|[：:]\s*$)")
 DURATION_HINT = re.compile(r"\d+|日历天|工作日|个月|天内|年前|月前|日内|年度")
 DURATION_NOISE = re.compile(r"期满后|违约|保函|顺延|赔偿|逾期")
@@ -282,14 +295,27 @@ def entry(source, index, kind, title, value="", points=None, origin="规则"):
                 value=value.strip()[:3000], points=points, origin=origin, accepted=True)
 
 
-def _valid_fact(name: str, value: str) -> bool:
+def _valid_fact(name: str, value: str, has_sep: bool = True) -> bool:
     v = value.strip(" ：:|_")
     if not v or v.endswith(("：", ":")):
         return False
     if FAKE_FACT_VAL.search(v):
         return False
     if name == "项目名称":
-        if len(v) < 4 or len(v) > 120 or re.search(r"合同金额|完成时间|是否通过验收|序号\s+|^本项目共\d+个包", v):
+        if (
+            len(v) < 4
+            or len(v) > 120
+            or re.search(
+                r"合同金额|完成时间|是否通过验收|序号\s+|^本项目共\d+个包|报价金额|规格型号|单价|合价|担任职务|发包人及|备注$|\d{4}\s*年\s*\d{4}\s*年",
+                v,
+            )
+        ):
+            return False
+    if name in ("招标人", "建设单位", "项目法人"):
+        if FACT_VERB_NOISE.search(v) or (not has_sep and len(v) > 40):
+            return False
+    if name in ("投标截止时间", "开标时间"):
+        if FACT_REL_TIME.search(v):
             return False
     if name == "计划工期":
         if DURATION_NOISE.search(v) or not DURATION_HINT.search(v):
@@ -348,11 +374,19 @@ def local_extract(source, rows, lot):
     table = False
     in_toc = False
     in_boilerplate = False
+    in_score_overview = False
     for i, text in scoped_lines(rows,lot):
         if len(text) <= 60 and CHAPTER_START.match(text):
             in_boilerplate = bool(BOILERPLATE_START.match(text))
+            in_score_overview = False
         if in_boilerplate:
             continue
+        if len(text) <= 40 and SCORE_OVERVIEW_START.match(text):
+            in_score_overview = True
+            continue
+        if in_score_overview:
+            if "|" in text or len(text) > 45 or (re.match(r"^\d+\.\d+", text) and "分值构成" not in text):
+                in_score_overview = False
         if in_toc:
             if len(text)<=100 and re.match(r"^(第[一二三四五六七八九十百0-9]+[章节]|[一二三四五六七八九十]+、|\d{1,2}[.、\s])", text):
                 result.append(entry(source,i,"heading",text))
@@ -366,9 +400,12 @@ def local_extract(source, rows, lot):
         pairs = list(FACT.finditer(text))
         valid_pairs = 0
         for match in pairs:
-            raw_title, raw_value = match.groups()
+            raw_title, sep, raw_value = match.groups()
+            has_sep = bool(sep.strip())
             norm_title = NAMES.get(raw_title, raw_title)
-            if _valid_fact(norm_title, raw_value):
+            if not has_sep and norm_title == "项目名称" and re.search(r"序号\s+项目名称", text):
+                continue
+            if _valid_fact(norm_title, raw_value, has_sep=has_sep):
                 result.append(entry(source, i, "fact", norm_title, raw_value.strip(" ：:|_")))
                 valid_pairs += 1
         toc = TOC.search(text)
@@ -382,8 +419,9 @@ def local_extract(source, rows, lot):
                     result.append(entry(source, i, "heading", part))
             continue
         cells = [v.strip() for v in text.split("|") if v.strip()]
-        point = POINT.search(text)
-        cap = CAP_POINT.search(text)
+        score_text = TIME_EXPR.sub(" ", text)
+        point = POINT.search(score_text)
+        cap = CAP_POINT.search(score_text)
         if table:
             tbl_title, points = _table_score_info(cells)
             if points and not SCORE_SUMMARY.search(tbl_title):
@@ -391,16 +429,29 @@ def local_extract(source, rows, lot):
                 if pts_val > 0 and len(tbl_title) >= 2:
                     result.append(entry(source, i, "score", tbl_title, text, pts_val))
                     continue
-        else:
+        elif not in_score_overview:
             points = cap[1] if cap else (point[1] if point else None)
             if points and not SCORE_SUMMARY.search(text):
                 pts_val = float(points)
-                # 排除 0 分、纯扣分细则、纯孤立分值行（如单独一行 "35分"）以及仅写"本项最多X分"的父级分组标题
-                is_deduct_only = bool(DEDUCT_ONLY.search(text) and not GAIN_POINT.search(text) and not cap)
+                # 排除 0 分、纯扣分细则、纯孤立分值行、多行表括号标题碎行、无上限基础分+加分子句及父级分组标题
+                is_deduct_only = bool(DEDUCT_ONLY.search(score_text) and not GAIN_POINT.search(score_text) and not cap)
                 is_parent_cap = bool(cap and re.search(r"[：:]\s*[（(]?本项最多", text) and not re.search(r"得\s*\d+", text))
                 is_bare_point = bool(re.fullmatch(r"\d{1,3}(?:\.\d{1,2})?\s*分", text))
-                if pts_val > 0 and not is_deduct_only and not is_parent_cap and not is_bare_point:
-                    title = _extract_score_title(text, point, cells)
+                is_paren_header = bool(PAREN_HEADER_ONLY.fullmatch(text))
+                is_partial_base = bool(
+                    not cap
+                    and re.search(r"得\s*\d{1,3}(?:\.\d{1,2})?\s*分", score_text)
+                    and re.search(r"(?:最高)?加分?\s*(?:\d|$)", score_text)
+                )
+                if (
+                    pts_val > 0
+                    and not is_deduct_only
+                    and not is_parent_cap
+                    and not is_bare_point
+                    and not is_paren_header
+                    and not is_partial_base
+                ):
+                    title = _extract_score_title(score_text, point, cells)
                     if len(title) >= 2:
                         result.append(entry(source, i, "score", title, text, pts_val))
                         continue
@@ -510,8 +561,30 @@ def _norm_key(text: str) -> str:
     return re.sub(r"[\s：:（()）\[\]【】、,.，。；;%-]+", "", (text or "").casefold())
 
 
+def _is_same_score_entry(prev: dict, item: dict) -> bool:
+    """判断相邻区间内的规则评分项与 AI 评分项是否指向同一评分细则。"""
+    dist = abs(prev["line"] - item["line"])
+    if dist > 8:
+        return False
+    prev_t, item_t = _norm_key(prev["title"]), _norm_key(item["title"])
+    if dist <= 6 and len(prev_t) >= 2 and len(item_t) >= 2 and (prev_t in item_t or item_t in prev_t):
+        return True
+    prev_v, item_v = _norm_key(prev["value"]), _norm_key(item["value"])
+    if len(prev_v) >= 10 and len(item_v) >= 10:
+        if prev_v[:12] in item_v or item_v[:12] in prev_v:
+            return True
+    return False
+
+
+def _upgrade_score_item(prev: dict, item: dict) -> dict:
+    upgraded = dict(prev, line=item["line"], title=item["title"], points=item["points"], origin="AI")
+    if item["value"] and len(item["value"]) >= len(prev["value"]) * 0.4:
+        upgraded["value"] = item["value"]
+    return upgraded
+
+
 def merge_extracted_items(existing: list[dict], found: list[dict]) -> tuple[list[dict], int]:
-    """合并 AI 补充提取结果：防同行重复叠加评分项，并用更规范的 AI 标题升级同位置粗糙规则项。"""
+    """合并 AI 补充提取结果：防同行及跨行重复叠加评分项，并用更规范的 AI 标题与分值升级粗糙规则项。"""
     items = list(existing)
     seen_exact = {(i["source"], i["line"], i["kind"], i["title"]) for i in items}
     seen_fact_val = {
@@ -544,28 +617,45 @@ def merge_extracted_items(existing: list[dict], found: list[dict]) -> tuple[list
             if line_key in score_by_line:
                 idx = score_by_line[line_key]
                 prev = items[idx]
-                if prev.get("origin") == "规则" and prev.get("points") == item.get("points"):
-                    # 同一行且分值一致：用 AI 更规范的标题升级原规则项，避免总分双倍叠加
-                    upgraded = dict(prev, title=item["title"], origin="AI")
-                    if item["value"] and len(item["value"]) >= len(prev["value"]) * 0.4:
-                        upgraded["value"] = item["value"]
-                    items[idx] = upgraded
+                if prev.get("origin") == "规则":
+                    # 同一行存在规则项：仅当 AI 分值 >= 规则分值时原地升级，避免 AI 子项碎片覆盖表格完整分值
+                    if (item.get("points") or 0) >= (prev.get("points") or 0):
+                        items[idx] = _upgrade_score_item(prev, item)
+                        seen_exact.add(exact)
+                        score_by_sig.add(sig)
+                        changed += 1
+                    continue
+                prev_t, item_t = _norm_key(prev["title"]), _norm_key(item["title"])
+                if "|" in (prev.get("value") or "") or prev.get("points") == item.get("points") or (
+                    len(prev_t) >= 2 and len(item_t) >= 2 and (prev_t in item_t or item_t in prev_t)
+                ):
+                    continue
+            # 同一来源相邻多行（工程类竖排评分表标题行与细则行错开 1~8 行）存在同源粗糙规则项时原地升级替换
+            near_matches = [
+                idx
+                for idx, prev in enumerate(items)
+                if prev["kind"] == "score"
+                and prev["source"] == item["source"]
+                and prev.get("origin") == "规则"
+                and _is_same_score_entry(prev, item)
+            ]
+            if len(near_matches) == 1:
+                idx = near_matches[0]
+                prev = items[idx]
+                if (item.get("points") or 0) >= (prev.get("points") or 0):
+                    old_line_key = (prev["source"], prev["line"])
+                    if score_by_line.get(old_line_key) == idx:
+                        score_by_line.pop(old_line_key, None)
+                    items[idx] = _upgrade_score_item(prev, item)
+                    score_by_line[line_key] = idx
                     seen_exact.add(exact)
                     score_by_sig.add(sig)
                     changed += 1
                 continue
-            # 同一来源已存在相同子项覆盖（例如规则拆成 3×3 分，AI 聚合成父项 9 分，或反之）时防重叠
-            if any(
-                prev["kind"] == "score"
-                and prev["source"] == item["source"]
-                and abs(prev["line"] - item["line"]) <= 4
-                and prev.get("origin") == "规则"
-                and _norm_key(prev["title"])
-                and (_norm_key(prev["title"]) in _norm_key(item["title"]) or _norm_key(item["title"]) in _norm_key(prev["title"]))
-                for prev in items
-            ):
+            if len(near_matches) > 1:
+                # 已有多个细分子项覆盖该范围（如规则拆成多条子项，AI 聚合成父项），避免重复叠加
                 continue
-            score_by_line[line_key] = len(items)
+            score_by_line.setdefault(line_key, len(items))
             score_by_sig.add(sig)
         elif kind == "fact":
             fv = (item["source"], item["title"], _norm_key(item["value"]))
