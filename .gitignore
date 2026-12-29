@@ -31,6 +31,23 @@ uploads_users/
 *.xlsx
 *.xls
 
+# 招投标原件、脱敏样本及常见打包格式严禁入库
+招投标文件/
+招标文件/
+投标文件/
+*测试样本*/
+*原件*/
+*脱敏*/
+*.PDF
+*.DOCX
+*.DOC
+*.XLSX
+*.XLS
+*.wps
+*.WPS
+*.rar
+*.7z
+
 # ============ 开发期工具产物 ============
 .workbuddy/
 .playwright-mcp/

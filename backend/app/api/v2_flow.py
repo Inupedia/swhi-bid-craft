@@ -14,7 +14,7 @@ from app.api.v2 import required, lock_project
 from app.core.database import query, query_one, get_conn, execute
 from app.core.workspace import ai_allowed
 from app.services.template_docx import MAX_SIZE
-from app.services.v2_read import parse_source, local_extract, chunks, mentions
+from app.services.v2_read import parse_source, local_extract, chunks, mentions, merge_extracted_items
 from app.services.v2_plan import differences, distribute_batch, response_batch, start_automatic_plan
 from app.graphs.v2 import progress, run
 
@@ -185,15 +185,7 @@ def improve(pid: UUID, lid: UUID, sid: UUID, data: Change, batch: int = 0):
     found, rejected = run(pid,lid,"S1","extract",dict(source=sid,batch=batches[batch],lot=lot["name"]),doc["filename"])
     with get_conn().transaction():
         _, flow = state(pid,lid,data.revision,True)
-        items = flow["items"]
-        seen = {(i["source"],i["line"],i["kind"],i["title"]) for i in items}
-        added = 0
-        for i in found:
-            key = (i["source"],i["line"],i["kind"],i["title"])
-            if key not in seen:
-                seen.add(key)
-                items.append(i)
-                added += 1
+        items, added = merge_extracted_items(flow["items"], found)
         if added:
             reset_read(lid, items)
     return {"added":added, "rejected":rejected, "revision":data.revision+int(added>0)}
