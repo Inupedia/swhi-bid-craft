@@ -106,6 +106,9 @@ const props = defineProps({
   modelValue: { type: String, default: '' },  // markdown 内容
   saving: { type: Boolean, default: false },
   projectId: { type: Number, default: null }, // 图表嵌入/插入选择器用
+  // 仅由 S4 提供，其他调用方继续使用原项目图片接口。
+  imageUpload: Function,
+  filterPastedHtml: Function,
   // 工作台正文场景：是否显示"生成本章"，以及是否正 AI 生成中（生成中禁自动保存，避免覆盖 AI 流式内容）
   canGenerate: { type: Boolean, default: false },
   generating: { type: Boolean, default: false },
@@ -129,6 +132,7 @@ const editor = useEditor({
   ],
   editorProps: {
     attributes: { class: 'tiptap-content' },
+    transformPastedHTML: props.filterPastedHtml,
     handleClick(view, pos) {
       // 点击图片：循环缩放 100% / 75% / 50%
       try {
@@ -152,6 +156,17 @@ const editor = useEditor({
 
 // 粘贴图片：从剪贴板读取图片文件，上传后插入编辑器
 async function handlePasteImage(file) {
+  if (props.imageUpload) {
+    const ed = editor.value
+    if (!ed?.isEditable || props.generating) return
+    const url = await props.imageUpload(file)
+    if (!url || ed.isDestroyed || !ed.isEditable) return
+    // 文件选择框关闭时焦点可能尚未回到编辑器，显式同步本次插入。
+    if (ed.chain().focus().setImage({ src: url, alt: '章节插图' }).run()) {
+      emit('update:modelValue', ed.getHTML())
+    }
+    return
+  }
   if (!props.projectId) return
   try {
     const { data } = await uploadEditorImage(props.projectId, file)
@@ -361,12 +376,13 @@ watch(editor, (ed) => {
         const file = it.getAsFile()
         if (file) {
           ev.preventDefault()
+          if (props.imageUpload) ev.stopImmediatePropagation()
           handlePasteImage(file)
           return
         }
       }
     }
-  })
+  }, Boolean(props.imageUpload))
 })
 
 // 生成中锁只读：AI 流式写入期间禁止用户编辑正文（生成完成/失败后恢复可编辑）

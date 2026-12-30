@@ -13,8 +13,12 @@ venv/
 # 复制 .env.example 为 .env 后填写；.env 永远不要提交
 .env
 .env.*
-!.env.example
+!/.env.example
 frontend/.env.public
+*.[pP][eE][mM]
+*.[kK][eE][yY]
+*.[pP][fF][xX]
+*.[pP]12
 
 # ============ 机密数据与运行产物 ============
 # 真实工程资料（招标文件、图纸、指导性施组等）不得进入公开仓库
@@ -22,14 +26,6 @@ docs/样例数据/
 uploads/
 uploads_users/
 联系作者（微信二维码）.jpg
-
-# 工程文档兜底：本项目涉及的 pdf/docx/xlsx 基本都是真实投标资料，默认一律不入库。
-# 确需提交的样例文件请用 git add -f 强制添加，或在下方加 ! 白名单。
-*.pdf
-*.docx
-*.doc
-*.xlsx
-*.xls
 
 # ============ 开发期工具产物 ============
 .workbuddy/
@@ -47,14 +43,69 @@ uvicorn*.log.err
 vite*.log
 vite*.log.err
 
-# ============ 图片 ============
-*.png
-*.jpg
-*.jpeg
-*.gif
-# 但 README 宣传图与截图需要入库
-!docs/images/
-!docs/images/**
+# ============ 图片和扫描件 ============
+*.[pP][nN][gG]
+*.[jJ][pP][gG]
+*.[jJ][pP][eE][gG]
+*.[gG][iI][fF]
+*.[wW][eE][bB][pP]
+*.[tT][iI][fF]
+*.[tT][iI][fF][fF]
+*.[bB][mM][pP]
+*.[hH][eE][iI][cC]
+*.[sS][vV][gG]
+# 仅列出已有的公开资源，勿放行整个 docs/images 目录。
+!/frontend/public/water.svg
+!/docs/images/banner-en.jpg
+!/docs/images/banner.jpg
+!/docs/images/social-preview.jpg
+!/docs/images/src/background.jpg
+!/docs/images/wechat-qr.jpg
+!/docs/images/screenshots/chat.png
+!/docs/images/screenshots/editor.png
+!/docs/images/screenshots/facts.png
+!/docs/images/screenshots/home.png
+!/docs/images/screenshots/knowledge.png
+!/docs/images/screenshots/mermaid.png
+!/docs/images/screenshots/workspace.png
 
 # 推广营销内容（仅本地，不公开）
 推广营销/
+
+# 工程文档兜底，兼容大小写敏感的文件系统。
+*.[pP][dD][fF]
+*.[dD][oO][cC]
+*.[dD][oO][cC][xX]
+*.[dD][oO][cC][mM]
+*.[xX][lL][sS]
+*.[xX][lL][sS][xX]
+*.[xX][lL][sS][mM]
+*.[pP][pP][tT]
+*.[pP][pP][tT][xX]
+*.[dD][wW][gG]
+*.[dD][xX][fF]
+*.[eE][zZ][bB]
+
+# 压缩包、OCR 文本和数据导出默认仅留本机。
+*.[zZ][iI][pP]
+*.7[zZ]
+*.[rR][aA][rR]
+*.[tT][aA][rR]
+*.[gG][zZ]
+*.[tT][gG][zZ]
+*.[oO][cC][rR]
+*.[tT][xX][tT]
+*.[cC][sS][vV]
+*.[tT][sS][vV]
+*.[jJ][sS][oO][nN]
+*.[jJ][sS][oO][nN][lL]
+*.[dD][bB]
+*.[sS][qQ][lL][iI][tT][eE]
+*.[sS][qQ][lL][iI][tT][eE]3
+*.[dD][uU][mM][pP]
+!/backend/requirements.txt
+!/frontend/package.json
+!/frontend/package-lock.json
+
+# 真实资料优先保存在仓库外。无论层级、格式或有无扩展名，整目录忽略。
+智能标书参考资料_仅限本机/

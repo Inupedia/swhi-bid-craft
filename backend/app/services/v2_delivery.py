@@ -9,6 +9,8 @@ from bs4 import BeautifulSoup
 from fastapi import HTTPException
 
 from app.core.database import query
+from app.services.s4_images import image_attrs
+from app.services.s4_revision import TASK as FIGURE_REVISION_TASK
 from app.services.template_docx import VARIABLE
 from app.services.v2_plan import key
 from app.services.v2_read import scoped_lines
@@ -18,10 +20,13 @@ def plain(html):
     return BeautifulSoup(html or "", "html.parser").get_text(" ",strip=True)
 
 
-def clean(html):
+def clean(html, *, images=None):
     soup = BeautifulSoup(html, "html.parser")
     tags = set("p br li ol ul blockquote strong b em i s u h1 h2 h3 h4 h5 h6 hr table thead tbody tr td th span mark pre code".split())
     for t in soup.find_all(True):
+        if t.name == "img" and images:
+            t.attrs = image_attrs(t, images)
+            continue
         if t.name not in tags:
             t.unwrap()
             continue
@@ -176,7 +181,7 @@ def as_html(blocks):
     return "".join(out)
 
 
-def prompt(bundle, chapter, section, action, instruction):
+def prompt(bundle, chapter, section, action, instruction, revision_parts=None):
     task = {"outline":"生成供人工核对的编写思路，列出要点、逐条响应方法及需补资料，纯文本，不超过800字。",
             "write":"依据已确认思路生成本章可编辑正文。使用 Markdown 段落和表格，省略章名。",
             "revise":"按用户提出的修改要求返回完整修订后的可编辑正文，使用 Markdown，保留未涉及的内容。",
@@ -186,7 +191,10 @@ def prompt(bundle, chapter, section, action, instruction):
                   待办=section["todos"],核验备注=section["basis"],用户要求=instruction)
     if action!="outline":
         inputs["思路"]=section["outline"]
-    if action in ("revise","lesson"):
+    if action=="revise" and revision_parts is not None:
+        task=FIGURE_REVISION_TASK
+        inputs["原稿"]=revision_parts
+    elif action in ("revise","lesson"):
         inputs["原稿"]=plain(section["body"])
     text=json.dumps(inputs,ensure_ascii=False)
     if len(text)>90000:

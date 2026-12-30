@@ -5,7 +5,7 @@ from typing import Literal
 from urllib.parse import quote
 from uuid import UUID
 
-from fastapi import APIRouter, HTTPException, Request, Response
+from fastapi import APIRouter, HTTPException, Request, Response, UploadFile
 from fastapi.responses import StreamingResponse
 from psycopg.types.json import Jsonb
 from pydantic import BaseModel, Field
@@ -15,6 +15,8 @@ from app.api.v2_flow import Change, Label, current, export_permission, require_a
 from app.core.database import execute, get_conn, query, query_one
 from app.graphs.v2 import events, progress, run
 from app.agents.v2_stages import advice_input
+from app.services.s4_images import image_folder, save_image
+from app.services.s4_revision import FigureRevision
 from app.services.v2_delivery import as_html, clean, facts, layout_blocks, plain, prepare_evidence, sources
 from app.services.template_docx import VARIABLE
 
@@ -237,13 +239,20 @@ def confirm_drafts(pid:UUID,lid:UUID,data:Change):
         return save(b)
 
 
+@router.post("/{cid}/images")
+def upload_s4_image(pid:UUID,lid:UUID,cid:UUID,file:UploadFile):
+    s=section(load(pid,lid),cid)
+    must(s["outlined"] and s["verified"],"请先确认本章思路和资料")
+    return {"url":save_image(file.file,image_folder(pid,lid,cid))}
+
+
 @router.put("/{cid}/draft")
 def draft(pid:UUID,lid:UUID,cid:UUID,data:Draft):
     with get_conn().transaction():
         b=load(pid,lid,data.revision,True)
         s=section(b,cid)
         must(s["outlined"] and s["verified"],"请先确认本章思路和资料")
-        body=clean(data.body)
+        body=clean(data.body,images=image_folder(pid,lid,cid))
         must(not data.confirm or plain(body),"章节正文不能为空")
         must(all(len(v)<=1000 for v in data.fills.values()),"变量值不得超过1000字")
         s.update(body=body,fills=data.fills,lesson=data.lesson,manual_checked=data.manual_checked,confirmed=data.confirm)
@@ -279,10 +288,26 @@ def generate(pid:UUID,lid:UUID,cid:UUID,data:Generate):
     must(data.action not in ("revise","lesson") or plain(s["body"]),"请先保存本章正文")
     chapter=next(c for c in b["chapters"] if c["id"]==str(cid))
     inputs=dict(bundle=b,chapter=chapter,section=s,action=data.action,instruction=data.instruction)
+    protected=None
+    if data.action=="revise" and "<img" in s["body"]:
+        protected=FigureRevision(s["body"],data.instruction)
+        inputs["revision_parts"]=protected.parts
 
     def stream():
         try:
-            for text in events(pid,lid,"S4",data.action,inputs,chapter["title"]):
+            chunks=events(pid,lid,"S4",data.action,inputs,chapter["title"])
+            if protected:
+                reply="".join(chunks)
+                try:
+                    body=protected.apply(reply)
+                    body=clean(body,images=image_folder(pid,lid,cid))
+                except (ValueError,HTTPException) as exc:
+                    detail=exc.detail if isinstance(exc,HTTPException) else str(exc)
+                    yield "data: "+json.dumps({"error":detail},ensure_ascii=False)+"\n\n"
+                    return
+                yield "data: "+json.dumps({"done":True,"html":body},ensure_ascii=False)+"\n\n"
+                return
+            for text in chunks:
                 yield "data: "+json.dumps({"text":text},ensure_ascii=False)+"\n\n"
             yield 'data: {"done":true}\n\n'
         except Exception:

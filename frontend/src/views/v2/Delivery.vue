@@ -160,7 +160,9 @@
               {{ v }}<el-input class="grow" v-model="s.fills[v]" :readonly="!editable" maxlength="1000" placeholder="补齐本章模板变量，保存后更新预览" />
             </label>
             <div class="editor-box">
-              <TiptapEditor :key="editorKey" v-model="s.body" live :generating="!!streaming || !!candidate" @save="saveDraft(false)" />
+              <TiptapEditor :key="editorKey" v-model="s.body" live :generating="!!streaming || !!candidate"
+                :image-upload="uploadImage" :filter-pasted-html="chapterHtml" @save="saveDraft(false)" />
+              <p v-if="uploading">正在插入图片，请稍候…</p>
             </div>
             <div v-if="editable && user.can_ai" class="line">
               <el-input class="grow" v-model="instruction" maxlength="3000" placeholder="修改要求，例如补充本章施工时序" />
@@ -174,8 +176,8 @@
             <div class="spread" v-if="editable">
               <p>改稿或提炼前请先保存正文。确认版本后可从下方历史恢复。</p>
               <div class="line">
-                <el-button @click="saveDraft(false)" :disabled="!!streaming || !dirty">保存草稿</el-button>
-                <el-button type="primary" @click="saveDraft(true)" :disabled="!!streaming || (s.confirmed&&!dirty)">确认并保存版本</el-button>
+              <el-button @click="saveDraft(false)" :disabled="busy || !!streaming || !dirty">保存草稿</el-button>
+              <el-button type="primary" @click="saveDraft(true)" :disabled="busy || !!streaming || (s.confirmed&&!dirty)">确认并保存版本</el-button>
               </div>
             </div>
           </section>
@@ -184,6 +186,7 @@
               <el-button v-if="streaming" @click="stop">停止生成</el-button>
             </div>
             <div v-if="['write','revise'].includes(candidate.action)" class="editor-box">
+              <p v-if="streaming && candidate.action==='revise' && s.body.includes('<img')">正在改稿，保留原图、图号和图题…</p>
               <TiptapEditor :model-value="candidate.html" generating />
             </div>
             <div v-else class="keep">{{ candidate.text }}</div>
@@ -309,6 +312,7 @@ const props=defineProps({base:String, screen:Number, facts:Array, layouts:Array}
 const emit=defineEmits(['sync','inspect','navigate'])
 const path=props.base+'/delivery'
 const {busy,run}=useAction()
+const uploading=ref(false)
 const d=ref(null), cid=ref(''), s=ref(null), baseline=ref('')
 const q=ref(''),group=ref('项目原文'),results=ref(null)
 const groups=['项目原文','知识页','工艺工法','已确认经验','本标段经验']
@@ -341,7 +345,7 @@ const hard=computed(()=>d.value.review.issues?.filter(i=>i.blocking).length || 0
 const dirty=computed(()=>d.value && (JSON.stringify(s.value)!==baseline.value || cover.value!==d.value.cover))
 const outlineChanged=computed(()=>s.value.outline!==d.value.sections[cid.value].outline)
 let controller=null
-const needsLeave=()=>dirty.value||candidate.value||note.value
+const needsLeave=()=>uploading.value||dirty.value||candidate.value||note.value
 function warn(e){if(needsLeave()||streaming.value){e.preventDefault();e.returnValue=''}}
 async function canLeave(){
   if(streaming.value || busy.value){ElMessage.warning('请先等待处理完成或停止生成');return false}
@@ -450,10 +454,55 @@ async function restore(){
   change('/'+cid.value+'/restore/'+old.value.id,{},'post')
 }
 function stop(){controller?.abort()}
+async function uploadImage(file){
+  if(busy.value || streaming.value || candidate.value){
+    ElMessage.warning('请等待当前操作完成')
+    return
+  }
+  if(file.size>10*1024*1024){
+    ElMessage.warning('图片不能超过 10 MB')
+    return
+  }
+  const form=new FormData()
+  form.append('file',file,'image')
+  let url
+  await run(async()=>{
+    uploading.value=true
+    try{
+      url=(await send(path+'/'+cid.value+'/images',form)).url
+    }finally{
+      uploading.value=false
+    }
+  })
+  return url
+}
+function chapterHtml(markup){
+  // 只渲染当前章节接口生成的图片地址。无法识别的图片保留可见图位。
+  const template=document.createElement('template')
+  template.innerHTML=DOMPurify.sanitize(markup,{
+    FORBID_TAGS:['a','svg','style','video','audio','iframe','form','source','picture'],
+    FORBID_ATTR:['srcset']
+  })
+  const [,projectId,,lotId]=props.base.split('/')
+  const prefix=`/uploads/s4/${projectId}/${lotId}/${cid.value}/`
+  for(const img of template.content.querySelectorAll('img')){
+    const src=img.getAttribute('src') || ''
+    if(!src.startsWith(prefix) || !/^\d{6}\/[a-f0-9]{32}_image\.png$/.test(src.slice(prefix.length))){
+      img.replaceWith('[待补充] 请插入本章图片')
+    }else{
+      const safe=document.createElement('img')
+      safe.setAttribute('src',src)
+      safe.alt=img.alt || '章节插图'
+      img.replaceWith(safe)
+    }
+  }
+  return template.innerHTML
+}
 function html(text){
-  return DOMPurify.sanitize(marked.parse(text),{FORBID_TAGS:['img','a','svg','style','video','audio','iframe','form']})
+  return chapterHtml(marked.parse(text))
 }
 async function generate(action){
+  if(busy.value)return
   if(dirty.value || candidate.value)return ElMessage.warning('请先保存修改，或处理现有候选稿')
   if(!await confirmAction('会将本章依据、标段事实、要求、模板内容及相关已保存稿件发送给已配置的 DeepSeek。','生成'+actions[action]+'？'))return
   try{await streamCandidate(action)}catch(e){
@@ -461,6 +510,7 @@ async function generate(action){
   }
 }
 async function streamCandidate(action){
+  const keepImages=action==='revise' && s.value.body.includes('<img')
   controller=new AbortController()
   streaming.value=true
   candidate.value={action,text:'',html:'<p></p>',complete:false}
@@ -482,7 +532,23 @@ async function streamCandidate(action){
         if(!record.startsWith('data: '))continue
         const msg=JSON.parse(record.slice(6))
         if(msg.error)throw new Error(msg.error)
-        if(msg.done){done=true;break}
+        if(msg.done){
+          if(keepImages){
+            if(!msg.html)throw new Error('未收到保图改稿，已保留原稿')
+            const markup=DOMPurify.sanitize(msg.html)
+            const sources=body=>{
+              const doc=document.createElement('template')
+              doc.innerHTML=body
+              return [...doc.content.querySelectorAll('img')].map(img=>img.getAttribute('src'))
+            }
+            if(JSON.stringify(sources(markup))!==JSON.stringify(sources(s.value.body))){
+              throw new Error('改稿图片与原稿不一致，已保留原稿')
+            }
+            candidate.value.html=markup
+          }
+          done=true
+          break
+        }
         candidate.value.text+=msg.text
         if(Date.now()-last>300 && ['write','revise'].includes(action)){
           candidate.value.html=html(candidate.value.text)
@@ -490,8 +556,8 @@ async function streamCandidate(action){
         }
       }
     }
-    if(!done||!candidate.value.text.trim())throw new Error('未收到完整候选稿，请重试')
-    candidate.value.html=html(candidate.value.text)
+    if(!done||(!keepImages&&!candidate.value.text.trim()))throw new Error('未收到完整候选稿，请重试')
+    if(!keepImages)candidate.value.html=html(candidate.value.text)
     candidate.value.complete=true
   }catch(e){
     candidate.value=null
